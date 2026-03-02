@@ -493,6 +493,7 @@ def create_poster(
     display_city=None,
     display_country=None,
     fonts=None,
+    separate_layers=False,
 ):
     """
     Generate a complete map poster with roads, water, parks, and typography.
@@ -569,6 +570,9 @@ def create_poster(
     g_proj = ox.project_graph(g)
 
     # 3. Plot Layers
+    # Track collections to separate layers
+    artists_dict = {"water": [], "parks": [], "roads": [], "vignette": [], "text": []}
+
     # Layer 1: Polygons (filter to only plot polygon/multipolygon geometries, not points)
     if water is not None and not water.empty:
         # Filter to only polygon/multipolygon geometries to avoid point features showing as dots
@@ -579,7 +583,9 @@ def create_poster(
                 water_polys = ox.projection.project_gdf(water_polys)
             except Exception:
                 water_polys = water_polys.to_crs(g_proj.graph['crs'])
+            start_idx = len(ax.collections)
             water_polys.plot(ax=ax, facecolor=THEME['water'], edgecolor='none', zorder=0.5)
+            artists_dict["water"].extend(ax.collections[start_idx:])
 
     if parks is not None and not parks.empty:
         # Filter to only polygon/multipolygon geometries to avoid point features showing as dots
@@ -590,7 +596,10 @@ def create_poster(
                 parks_polys = ox.projection.project_gdf(parks_polys)
             except Exception:
                 parks_polys = parks_polys.to_crs(g_proj.graph['crs'])
+            start_idx = len(ax.collections)
             parks_polys.plot(ax=ax, facecolor=THEME['parks'], edgecolor='none', zorder=0.8)
+            artists_dict["parks"].extend(ax.collections[start_idx:])
+
     # Layer 2: Roads with hierarchy coloring
     print("Applying road hierarchy colors...")
     edge_colors = get_edge_colors_by_type(g_proj)
@@ -599,6 +608,8 @@ def create_poster(
     # Determine cropping limits to maintain the poster aspect ratio
     crop_xlim, crop_ylim = get_crop_limits(g_proj, point, fig, compensated_dist)
     # Plot the projected graph and then apply the cropped limits
+    start_idx = len(ax.collections)
+    start_lines = len(ax.lines)
     ox.plot_graph(
         g_proj, ax=ax, bgcolor=THEME['bg'],
         node_size=0,
@@ -607,13 +618,18 @@ def create_poster(
         show=False,
         close=False,
     )
+    artists_dict["roads"].extend(ax.collections[start_idx:])
+    artists_dict["roads"].extend(ax.lines[start_lines:])
+
     ax.set_aspect("equal", adjustable="box")
     ax.set_xlim(crop_xlim)
     ax.set_ylim(crop_ylim)
 
     # Layer 3: Gradients (Top and Bottom)
+    start_idx = len(ax.images)
     create_gradient_fade(ax, THEME['gradient_color'], location='bottom', zorder=10)
     create_gradient_fade(ax, THEME['gradient_color'], location='top', zorder=10)
+    artists_dict["vignette"].extend(ax.images[start_idx:])
 
     # Calculate scale factor based on smaller dimension (reference 12 inches)
     # This ensures text scales properly for both portrait and landscape orientations
@@ -681,6 +697,9 @@ def create_poster(
         )
 
     # --- BOTTOM TEXT ---
+    start_texts = len(ax.texts)
+    start_lines = len(ax.lines)
+
     ax.text(
         0.5,
         0.14,
@@ -752,6 +771,9 @@ def create_poster(
         zorder=11,
     )
 
+    artists_dict["text"].extend(ax.texts[start_texts:])
+    artists_dict["text"].extend(ax.lines[start_lines:])
+
     # 5. Save
     print(f"Saving to {output_file}...")
 
@@ -767,6 +789,69 @@ def create_poster(
         save_kwargs["dpi"] = 300
 
     plt.savefig(output_file, format=fmt, **save_kwargs)
+
+    if separate_layers:
+        print("Generating separate layers...")
+
+        # Get tight bounding box to keep all layers aligned exactly as the composite
+        bbox = fig.get_tightbbox(fig.canvas.get_renderer()).padded(0.05)
+
+        # Extract base path
+        base_path, _ = os.path.splitext(output_file)
+        # Create directory
+        os.makedirs(base_path, exist_ok=True)
+        # File prefix: e.g. from posters/paris_terracotta_20260118_153328
+        # Get just the filename
+        filename = os.path.basename(base_path)
+        # The prompt mentioned: paris_terracotta_water.png
+        # We can reconstruct it from city and theme, or just use the filename prefix.
+        # It's safer to use `{city_slug}_{theme_name}`. We can find theme_name from THEME['name'].
+        city_slug = city.lower().replace(" ", "_")
+        # However, theme_name is not passed to create_poster.
+        # We'll just parse the filename prefix. Usually filename is like paris_terracotta_timestamp
+        # We can extract the timestamp by splitting on the last underscore.
+        parts = filename.rsplit("_", 2)
+        if len(parts) >= 3 and parts[-2].isdigit() and parts[-1].isdigit():
+            # timestamp is two parts YYYYMMDD_HHMMSS
+            prefix = "_".join(parts[:-2])
+        else:
+            prefix = filename
+
+        all_artists = []
+        for artists in artists_dict.values():
+            all_artists.extend(artists)
+
+        def save_layer(artists_to_show, layer_name, bg_color=None):
+            # Hide all
+            for a in all_artists:
+                a.set_visible(False)
+            # Show requested
+            for a in artists_to_show:
+                a.set_visible(True)
+
+            layer_file = os.path.join(base_path, f"{prefix}_{layer_name}.{fmt}")
+
+            layer_kwargs = dict(bbox_inches=bbox, pad_inches=0.05)
+            if fmt == "png":
+                layer_kwargs["dpi"] = 300
+
+            if bg_color:
+                layer_kwargs["facecolor"] = bg_color
+                layer_kwargs["transparent"] = False
+            else:
+                layer_kwargs["transparent"] = True
+
+            fig.savefig(layer_file, format=fmt, **layer_kwargs)
+
+        # 1. Background layer (no artists, just background color)
+        save_layer([], "background", bg_color=THEME["bg"])
+
+        # 2. Iteratively save each feature layer
+        for layer_name, artists in artists_dict.items():
+            if artists:
+                save_layer(artists, layer_name)
+
+        print(f"✓ Saved separate layers to {base_path}/")
 
     plt.close()
     print(f"✓ Done! Poster saved as {output_file}")
@@ -955,6 +1040,11 @@ Examples:
         choices=["png", "svg", "pdf"],
         help="Output format for the poster (default: png)",
     )
+    parser.add_argument(
+        "--separate-layers",
+        action="store_true",
+        help="Also render separate images for each theme color layer in a folder",
+    )
 
     args = parser.parse_args()
 
@@ -1037,6 +1127,7 @@ Examples:
                 display_city=args.display_city,
                 display_country=args.display_country,
                 fonts=custom_fonts,
+                separate_layers=args.separate_layers,
             )
 
         print("\n" + "=" * 50)
