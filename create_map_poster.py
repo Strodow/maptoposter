@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import cast
 
 import matplotlib.colors as mcolors
+import matplotlib.image as mimage
 import matplotlib.pyplot as plt
 import numpy as np
 import osmnx as ox
@@ -827,7 +828,7 @@ def create_poster(
 
             # Hide all
             for a in all_artists:
-                if isinstance(a, plt.AxesImage) and a not in artists_to_show:
+                if isinstance(a, mimage.AxesImage) and a not in artists_to_show:
                     a.remove()
                     removed_images.append(a)
                 else:
