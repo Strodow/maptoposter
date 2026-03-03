@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import cast
 
 import matplotlib.colors as mcolors
+import matplotlib.image as mimage
 import matplotlib.pyplot as plt
 import numpy as np
 import osmnx as ox
@@ -806,7 +807,6 @@ def create_poster(
         # The prompt mentioned: paris_terracotta_water.png
         # We can reconstruct it from city and theme, or just use the filename prefix.
         # It's safer to use `{city_slug}_{theme_name}`. We can find theme_name from THEME['name'].
-        city_slug = city.lower().replace(" ", "_")
         # However, theme_name is not passed to create_poster.
         # We'll just parse the filename prefix. Usually filename is like paris_terracotta_timestamp
         # We can extract the timestamp by splitting on the last underscore.
@@ -822,9 +822,17 @@ def create_poster(
             all_artists.extend(artists)
 
         def save_layer(artists_to_show, layer_name, bg_color=None):
+            # Images (like vignettes) are embedded in SVGs even if set_visible(False)
+            # So we explicitly remove them from the axes and re-add them after saving
+            removed_images = []
+
             # Hide all
             for a in all_artists:
-                a.set_visible(False)
+                if isinstance(a, mimage.AxesImage) and a not in artists_to_show:
+                    a.remove()
+                    removed_images.append(a)
+                else:
+                    a.set_visible(False)
             # Show requested
             for a in artists_to_show:
                 a.set_visible(True)
@@ -842,6 +850,10 @@ def create_poster(
                 layer_kwargs["transparent"] = True
 
             fig.savefig(layer_file, format=fmt, **layer_kwargs)
+
+            # Restore explicitly removed images
+            for img in removed_images:
+                ax.add_artist(img)
 
         # 1. Background layer (no artists, just background color)
         save_layer([], "background", bg_color=THEME["bg"])
