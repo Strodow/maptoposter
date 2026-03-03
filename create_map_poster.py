@@ -806,7 +806,6 @@ def create_poster(
         # The prompt mentioned: paris_terracotta_water.png
         # We can reconstruct it from city and theme, or just use the filename prefix.
         # It's safer to use `{city_slug}_{theme_name}`. We can find theme_name from THEME['name'].
-        city_slug = city.lower().replace(" ", "_")
         # However, theme_name is not passed to create_poster.
         # We'll just parse the filename prefix. Usually filename is like paris_terracotta_timestamp
         # We can extract the timestamp by splitting on the last underscore.
