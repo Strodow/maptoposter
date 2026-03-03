@@ -821,9 +821,17 @@ def create_poster(
             all_artists.extend(artists)
 
         def save_layer(artists_to_show, layer_name, bg_color=None):
+            # Images (like vignettes) are embedded in SVGs even if set_visible(False)
+            # So we explicitly remove them from the axes and re-add them after saving
+            removed_images = []
+
             # Hide all
             for a in all_artists:
-                a.set_visible(False)
+                if isinstance(a, plt.AxesImage) and a not in artists_to_show:
+                    a.remove()
+                    removed_images.append(a)
+                else:
+                    a.set_visible(False)
             # Show requested
             for a in artists_to_show:
                 a.set_visible(True)
@@ -841,6 +849,10 @@ def create_poster(
                 layer_kwargs["transparent"] = True
 
             fig.savefig(layer_file, format=fmt, **layer_kwargs)
+
+            # Restore explicitly removed images
+            for img in removed_images:
+                ax.add_artist(img)
 
         # 1. Background layer (no artists, just background color)
         save_layer([], "background", bg_color=THEME["bg"])
